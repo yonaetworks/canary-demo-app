@@ -42,7 +42,7 @@ def test_page_escapes_the_version():
 def test_scripts_get_json():
     status, ctype, body = server.respond("/", "*/*", {}, "v7", "task-abc")
     assert status == 200 and ctype == "application/json"
-    assert json.loads(body) == {"version": "v7", "host": "task-abc"}
+    assert json.loads(body) == {"version": "v7", "host": "task-abc", "revision": None}
 
 
 def test_health_is_ok_even_when_broken():
@@ -56,3 +56,40 @@ def test_broken_revision_answers_500_on_the_page():
 
 def test_unknown_path_is_404():
     assert server.respond("/nope", "*/*", {}, "v7", "h")[0] == 404
+
+
+def test_revision_comes_from_the_ecs_task_metadata():
+    seen = []
+
+    def fetch(url):
+        seen.append(url)
+        return json.dumps({"Family": "canary-lab-prod", "Revision": "7", "TaskARN": "arn:x"})
+
+    env = {"ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/abc"}
+    assert server.task_revision(env, fetch) == "canary-lab-prod:7"
+    assert seen == ["http://169.254.170.2/v4/abc/task"]
+
+
+def test_revision_is_none_outside_ecs():
+    assert server.task_revision({}, lambda url: "{}") is None
+
+
+def test_revision_is_none_when_metadata_fails():
+    def broken(url):
+        raise OSError("no route")
+
+    env = {"ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/abc"}
+    assert server.task_revision(env, broken) is None
+    assert server.task_revision(env, lambda url: "not json") is None
+
+
+def test_page_and_json_show_the_revision():
+    _, _, page = server.respond("/", "text/html", {}, "v7", "h", revision="canary-lab-prod:7")
+    assert "canary-lab-prod:7" in page
+    _, _, body = server.respond("/", "*/*", {}, "v7", "h", revision="canary-lab-prod:7")
+    assert json.loads(body)["revision"] == "canary-lab-prod:7"
+
+
+def test_page_says_when_the_revision_is_unknown():
+    _, _, page = server.respond("/", "text/html", {}, "v7", "h")
+    assert "not on ECS" in page
