@@ -5,8 +5,15 @@ A tiny web application that deploys through the shared canary workflow of
 application team's repository.
 
 Open the load balancer address in a browser and the page tells you **which version answered**
-and which container served it. Scripts (`curl`, `measure.py`) get JSON:
-`{"version": "v1", "host": "..."}`.
+which container served it, and the **task definition revision** it runs (for example
+`canary-lab-prod:9`). Scripts (`curl`, `measure.py`) get JSON:
+`{"version": "v1", "host": "...", "revision": "canary-lab-prod:9"}`.
+
+The revision comes from the ECS task metadata endpoint (`$ECS_CONTAINER_METADATA_URI_V4/task`,
+fields `Family` and `Revision`), which ECS provides in every container: no AWS permissions and no
+SSM parameter needed. Each deployment registers a new revision, so during a review the dark route
+shows the new revision number and production the current one. Outside ECS it shows
+"unknown (not on ECS)".
 
 ## Changing the "code"
 
