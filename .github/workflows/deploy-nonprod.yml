@@ -1,0 +1,35 @@
+name: deploy lab-nonprod
+
+# A merge to main that changes the app builds it and deploys it to lab-nonprod
+# through the platform's shared canary workflow (dark review, then 100%).
+on:
+  push:
+    branches: [main]
+    paths:
+      - CHANGEME.md
+      - server.py
+      - templates/**
+      - Dockerfile
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-lab-nonprod
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  deploy:
+    needs: build
+    uses: yonaetworks/ecs-canary-reference/.github/workflows/canary-deploy.yml@main
+    with:
+      environment: lab-nonprod
+      var_prefix: LAB_NONPROD
+      version: ${{ needs.build.outputs.version }}
+      image: ${{ needs.build.outputs.image }}
+      platform_repository: yonaetworks/ecs-canary-reference

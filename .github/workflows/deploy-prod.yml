@@ -1,0 +1,30 @@
+name: deploy lab-prod
+
+# Run by hand on main after the change was reviewed in lab-nonprod. Uses the
+# image already built for this commit (or builds it) and goes through the
+# canary: dark review, 50%, 100%, an approval before each shift.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-lab-prod
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build.yml
+
+  deploy:
+    needs: build
+    uses: yonaetworks/ecs-canary-reference/.github/workflows/canary-deploy.yml@main
+    with:
+      environment: lab-prod
+      var_prefix: LAB_PROD
+      version: ${{ needs.build.outputs.version }}
+      image: ${{ needs.build.outputs.image }}
+      platform_repository: yonaetworks/ecs-canary-reference

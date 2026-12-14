@@ -1,0 +1,57 @@
+name: build
+
+# Tests the app, reads the version from CHANGEME.md and pushes an arm64 image
+# tagged with the commit to ECR (skipped when that tag already exists).
+on:
+  workflow_call:
+    outputs:
+      image:
+        description: Image reference (registry/name:commit)
+        value: ${{ jobs.build.outputs.image }}
+      version:
+        description: Version named in CHANGEME.md
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: |
+          pip install pytest pyyaml
+          pytest -q tests
+      - name: Read the version
+        id: version
+        run: |
+          version=$(python3 -c 'import pathlib, server; print(server.read_version(pathlib.Path("CHANGEME.md")))')
+          echo "version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        id: push
+        env:
+          REGISTRY_IMAGE: ${{ vars.ECR_REPOSITORY_URL }}
+        run: |
+          image="${REGISTRY_IMAGE}:${GITHUB_SHA}"
+          if aws ecr describe-images --repository-name "${REGISTRY_IMAGE#*/}" --image-ids "imageTag=${GITHUB_SHA}" > /dev/null 2>&1; then
+            echo "image already in the registry: $image"
+          else
+            docker build --platform linux/arm64 -t "$image" .
+            docker push "$image"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
